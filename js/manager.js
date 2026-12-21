@@ -172,6 +172,7 @@ export async function decideRequest(id, decision) {
       }
     }
     toast(decision === "approved" ? "تمت الموافقة" : "تم الرفض");
+    await refreshAll();
     await refreshRequests();
   } catch (e) { toast("مشكلة: " + (e.message || e)); }
 }

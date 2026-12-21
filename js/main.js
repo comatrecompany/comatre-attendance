@@ -3,7 +3,7 @@ import { employeeLogin, showEmployeeHome, refreshEmployeeToday, doPunch, openReq
 import {
   managerLogin, showManagerHome, managerLogout, switchTab, refreshToday, setTodayFilter,
   refreshRequests, setReqFilter, addOrUpdateEmployee, addShift, addBranch, locateBranch,
-  saveSettings, clearAllData, isAdminUser
+  saveSettings, clearAllData, isAdminUser, refreshAll
 } from "./manager.js";
 import { loadReport, exportReport, loadClose, exportClose } from "./calc.js";
 import { importEmployees, downloadTemplate } from "./excel.js";
@@ -55,7 +55,7 @@ $("b-locate").addEventListener("click", locateBranch);
 $("st-save").addEventListener("click", saveSettings);
 $("st-clear").addEventListener("click", clearAllData);
 $("x-template").addEventListener("click", downloadTemplate);
-$("x-import").addEventListener("click", () => importEmployees($("x-file").files[0]));
+$("x-import").addEventListener("click", async () => { await importEmployees($("x-file").files[0]); await refreshAll(); });
 $("r-load").addEventListener("click", loadReport);
 $("r-export").addEventListener("click", exportReport);
 $("c-load").addEventListener("click", loadClose);
