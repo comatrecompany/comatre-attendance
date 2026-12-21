@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function myPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function meDoc() { return get(myPath()).data; }
+    function permAdmin() { return signedIn() && request.auth.token.email == 'm.elabd@comatre.com'; }
+    function roleOk(r) { return r in ['trainee','trainer','consultant','admin']; }
+    function isAdmin() { return permAdmin() || (signedIn() && exists(myPath()) && meDoc().role == 'admin'); }
+    function isTrainer() { return signedIn() && exists(myPath()) && meDoc().role in ['trainer','consultant']; }
+    function isStaff() { return isAdmin() || isTrainer(); }
+    // (باقي قواعد الأكاديمية زي ما هي — من غير تغيير)
+
+    // ===== كوماتري — نظام الحضور والانصراف (att_*) =====
+    function attEmpExists(code) {
+      return exists(/databases/$(database)/documents/att_employees/$(code));
+    }
+    function attAdmin() {
+      return signedIn() && (
+        request.auth.token.email == 'm.elabd@comatre.com'
+        || (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin')
+      );
+    }
+
+    match /att_employees/{code} {
+      allow get: if true;                 // الموظف بيعرف بياناته بكوده
+      allow list: if attAdmin();
+      allow create, update, delete: if attAdmin();
+    }
+    match /att_branches/{id} {
+      allow get, list: if signedIn();     // محتاجة لحساب المسافة وقت البصمة
+      allow create, update, delete: if attAdmin();
+    }
+    match /att_shifts/{id} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if attAdmin();
+    }
+    match /att_settings/{id} {
+      allow get: if signedIn();
+      allow write: if attAdmin();
+    }
+    match /att_punches/{id} {
+      allow get, list: if attAdmin();
+      allow create: if signedIn()
+        && attEmpExists(request.resource.data.employeeCode)
+        && request.resource.data.type in ['in','out']
+        && request.resource.data.status in ['accepted','outside','nolocation','unchecked'];
+      allow update, delete: if attAdmin();
+    }
+    match /att_days/{dayId} {
+      allow get: if true;                 // ملخص يوم الموظف (المعرّف فيه الكود والتاريخ)
+      allow list: if attAdmin();
+      allow create, update: if signedIn()
+        && attEmpExists(request.resource.data.employeeCode)
+        && dayId == request.resource.data.employeeCode + '_' + request.resource.data.date;
+      allow delete: if attAdmin();
+    }
+    match /att_requests/{id} {
+      allow create: if signedIn()
+        && attEmpExists(request.resource.data.employeeCode)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.type in ['permission','leave','swap'];
+      allow get, list, update, delete: if attAdmin();
+    }
+  }
+}

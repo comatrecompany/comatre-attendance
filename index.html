@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f7a20">
+<title>كوماتري — نظام الحضور والانصراف</title>
+<link rel="icon" href="assets/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <img class="logo-img" src="assets/logo.png" alt="كوماتري">
+    <div class="brand-text">
+      <strong>كوماتري</strong>
+      <small>نظام الحضور والانصراف</small>
+    </div>
+  </div>
+  <nav class="switch" role="tablist">
+    <button id="tab-employee" class="active" type="button">موظف</button>
+    <button id="tab-manager" type="button">المدير</button>
+  </nav>
+</header>
+
+<main>
+
+  <!-- ================= شاشة الموظف ================= -->
+  <section id="view-employee">
+
+    <div id="emp-login" class="card">
+      <h2>تسجيل الحضور</h2>
+      <p class="muted">اكتب كود الموظف اللي مسؤول الفرع أداه لك.</p>
+      <label class="field">
+        <span>كود الموظف</span>
+        <input id="emp-code" inputmode="numeric" autocomplete="off" placeholder="مثال: 1001">
+      </label>
+      <button id="emp-login-btn" class="btn primary block" type="button">دخول</button>
+      <p id="emp-login-msg" class="msg error" hidden></p>
+      <p class="hint">الكود بيصدره مسؤول الفرع من لوحة المدير.</p>
+    </div>
+
+    <div id="emp-home" hidden>
+      <div class="card emp-head">
+        <div class="avatar" id="emp-initial">؟</div>
+        <div class="emp-head-text">
+          <h2 id="emp-name">—</h2>
+          <p class="muted" id="emp-meta">—</p>
+        </div>
+        <button id="emp-logout" class="btn ghost small" type="button">تغيير</button>
+      </div>
+
+      <div class="card">
+        <h3>بصمات النهارده</h3>
+        <div id="emp-today" class="today-list muted">لسه مفيش بصمات النهارده</div>
+      </div>
+
+      <div class="punch-grid">
+        <button id="btn-in" class="punch in" type="button">
+          <span class="punch-title">تسجيل حضور</span>
+          <small id="in-hint">—</small>
+        </button>
+        <button id="btn-out" class="punch out" type="button">
+          <span class="punch-title">تسجيل انصراف</span>
+          <small id="out-hint">—</small>
+        </button>
+      </div>
+
+      <div id="punch-result" class="card result" hidden></div>
+
+      <p class="hint center">التسجيل بيتأكد من موقعك جوه نطاق الفرع، أو من شبكة الشركة المسجلة. لو الموقع مقفول، البصمة بتتحفظ للمراجعة.</p>
+
+      <div class="card">
+        <h3>الطلبات</h3>
+        <p class="muted small">ابعت طلبك وهيوصل للمدير للموافقة.</p>
+        <div class="req-grid">
+          <button class="btn ghost req-btn" data-req="permission" type="button">طلب إذن</button>
+          <button class="btn ghost req-btn" data-req="leave" type="button">طلب إجازة</button>
+          <button class="btn ghost req-btn" data-req="swap" type="button">بدل شيفت</button>
+        </div>
+        <div id="req-form" class="req-form" hidden></div>
+        <p id="req-msg" class="msg" hidden></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= لوحة المدير ================= -->
+  <section id="view-manager" hidden>
+
+    <div id="mgr-login" class="card">
+      <h2>لوحة المدير</h2>
+      <p class="muted">دخول بحساب كوماتري الإداري.</p>
+      <label class="field">
+        <span>الإيميل</span>
+        <input id="mgr-email" type="email" autocomplete="username" placeholder="name@comatre.com" dir="ltr">
+      </label>
+      <label class="field">
+        <span>كلمة المرور</span>
+        <input id="mgr-pass" type="password" autocomplete="current-password" dir="ltr">
+      </label>
+      <button id="mgr-login-btn" class="btn primary block" type="button">دخول</button>
+      <p id="mgr-login-msg" class="msg error" hidden></p>
+    </div>
+
+    <div id="mgr-home" hidden>
+      <div class="mgr-head card">
+        <div>
+          <strong id="mgr-who">—</strong>
+          <div class="muted small">مدير النظام</div>
+        </div>
+        <button id="mgr-logout" class="btn ghost small" type="button">خروج</button>
+      </div>
+
+      <nav class="mgr-tabs" id="mgr-tabs">
+        <button data-tab="today" class="active" type="button">النهارده</button>
+        <button data-tab="requests" type="button">الطلبات</button>
+        <button data-tab="employees" type="button">الموظفين</button>
+        <button data-tab="shifts" type="button">الشيفتات</button>
+        <button data-tab="branches" type="button">الفروع</button>
+        <button data-tab="report" type="button">التقرير</button>
+        <button data-tab="close" type="button">تقفيل الشهر</button>
+        <button data-tab="settings" type="button">الإعدادات</button>
+      </nav>
+
+      <!-- النهارده -->
+      <div class="tabpane" id="pane-today">
+        <div class="stats" id="today-stats"></div>
+        <div class="chips" id="today-filter">
+          <button data-f="all" class="active" type="button">الكل</button>
+          <button data-f="accepted" type="button">مقبولة</button>
+          <button data-f="outside" type="button">خارج النطاق</button>
+          <button data-f="review" type="button">للمراجعة</button>
+        </div>
+        <div id="today-list" class="list"></div>
+        <button id="today-refresh" class="btn ghost block" type="button">تحديث</button>
+      </div>
+
+      <!-- الطلبات -->
+      <div class="tabpane" id="pane-requests" hidden>
+        <div class="chips" id="req-filter">
+          <button data-rf="pending" class="active" type="button">معلّقة</button>
+          <button data-rf="approved" type="button">مقبولة</button>
+          <button data-rf="rejected" type="button">مرفوضة</button>
+          <button data-rf="all" type="button">الكل</button>
+        </div>
+        <div id="req-list" class="list"></div>
+      </div>
+
+      <!-- الموظفين -->
+      <div class="tabpane" id="pane-employees" hidden>
+        <div class="card">
+          <h3>إضافة موظف</h3>
+          <div class="grid2">
+            <label class="field"><span>الكود</span><input id="e-code" inputmode="numeric" autocomplete="off" placeholder="1007"></label>
+            <label class="field"><span>الاسم</span><input id="e-name" autocomplete="off" placeholder="اسم الموظف"></label>
+            <label class="field"><span>الفرع</span><select id="e-branch"></select></label>
+            <label class="field"><span>الوظيفة</span><input id="e-job" autocomplete="off" placeholder="محاسب / مندوب ..."></label>
+            <label class="field"><span>الشيفت</span><select id="e-shift"></select></label>
+            <label class="field"><span>رصيد الإجازات (يوم)</span><input id="e-leave" type="number" value="21" min="0" max="90"></label>
+            <label class="field"><span>الساعات المطلوبة شهرياً</span><input id="e-month" type="number" value="176" min="1" max="400"></label>
+            <label class="field"><span>التليفون (اختياري)</span><input id="e-phone" inputmode="tel" autocomplete="off" placeholder="01xxxxxxxxx"></label>
+          </div>
+          <button id="e-add" class="btn primary block" type="button">إضافة الموظف</button>
+          <p id="e-msg" class="msg" hidden></p>
+        </div>
+
+        <div class="card">
+          <h3>استيراد من Excel</h3>
+          <p class="muted small">الملف بيقرأ الأعمدة بأسمائها في أي ترتيب. الأعمدة المطلوبة: الكود، الاسم. والباقي اختياري.</p>
+          <button id="x-template" class="btn ghost block" type="button">تحميل نموذج فارغ</button>
+          <label class="field"><span>ملف Excel</span><input id="x-file" type="file" accept=".xlsx,.xls,.csv"></label>
+          <button id="x-import" class="btn primary block" type="button">استيراد الموظفين</button>
+          <p id="x-msg" class="msg" hidden></p>
+        </div>
+
+        <div id="emp-list" class="list"></div>
+      </div>
+
+      <!-- الشيفتات -->
+      <div class="tabpane" id="pane-shifts" hidden>
+        <div class="card">
+          <h3>إضافة شيفت</h3>
+          <div class="grid2">
+            <label class="field"><span>اسم الشيفت</span><input id="s-name" autocomplete="off" placeholder="صباحي"></label>
+            <label class="field"><span>النوع</span>
+              <select id="s-type">
+                <option value="morning">صباحي</option>
+                <option value="evening">مسائي</option>
+                <option value="full">دوام كلي</option>
+                <option value="part">دوام جزئي</option>
+                <option value="remote">عمل عن بعد</option>
+              </select>
+            </label>
+            <label class="field"><span>من</span><input id="s-start" type="time" value="09:00"></label>
+            <label class="field"><span>إلى</span><input id="s-end" type="time" value="17:00"></label>
+          </div>
+          <button id="s-add" class="btn primary block" type="button">إضافة الشيفت</button>
+          <p id="s-msg" class="msg" hidden></p>
+        </div>
+        <div id="shift-list" class="list"></div>
+      </div>
+
+      <!-- الفروع -->
+      <div class="tabpane" id="pane-branches" hidden>
+        <div class="card">
+          <h3>إضافة فرع</h3>
+          <label class="field"><span>اسم الفرع</span><input id="b-name" autocomplete="off" placeholder="فرع القاهرة — مدينة نصر"></label>
+          <div class="grid2">
+            <label class="field"><span>خط العرض (Lat)</span><input id="b-lat" inputmode="decimal" autocomplete="off" placeholder="30.0444"></label>
+            <label class="field"><span>خط الطول (Lng)</span><input id="b-lng" inputmode="decimal" autocomplete="off" placeholder="31.2357"></label>
+            <label class="field"><span>نطاق القبول (متر)</span><input id="b-radius" type="number" value="200" min="30" max="5000"></label>
+          </div>
+          <button id="b-locate" class="btn ghost block" type="button">استخدم موقعي الحالي كموقع الفرع</button>
+          <button id="b-add" class="btn primary block" type="button">إضافة الفرع</button>
+          <p id="b-msg" class="msg" hidden></p>
+          <p class="hint">تقدر تجيب الإحداثيات من جوجل ماب: دوس بالزر اليمين على مكان الفرع → أول رقم خط العرض، والتاني خط الطول.</p>
+        </div>
+        <div id="branch-list" class="list"></div>
+      </div>
+
+      <!-- التقرير -->
+      <div class="tabpane" id="pane-report" hidden>
+        <div class="card">
+          <h3>تقرير فترة</h3>
+          <div class="grid2">
+            <label class="field"><span>من تاريخ</span><input id="r-from" type="date"></label>
+            <label class="field"><span>إلى تاريخ</span><input id="r-to" type="date"></label>
+          </div>
+          <button id="r-load" class="btn primary block" type="button">اعرض التقرير</button>
+          <button id="r-export" class="btn ghost block" type="button" disabled>تصدير Excel</button>
+          <p id="r-msg" class="msg" hidden></p>
+        </div>
+        <div id="report-summary" class="stats"></div>
+        <div id="report-list" class="list"></div>
+      </div>
+
+      <!-- تقفيل الشهر -->
+      <div class="tabpane" id="pane-close" hidden>
+        <div class="card">
+          <h3>تقفيل الشهر</h3>
+          <div class="grid2">
+            <label class="field"><span>الشهر</span><input id="c-month" type="month"></label>
+            <label class="field"><span>الفرع</span><select id="c-branch"><option value="">كل الفروع</option></select></label>
+          </div>
+          <button id="c-load" class="btn primary block" type="button">احسب الشهر</button>
+          <button id="c-export" class="btn ghost block" type="button" disabled>تصدير Excel</button>
+          <p id="c-msg" class="msg" hidden></p>
+        </div>
+        <div id="close-summary" class="stats"></div>
+        <div id="close-list" class="list"></div>
+      </div>
+
+      <!-- الإعدادات -->
+      <div class="tabpane" id="pane-settings" hidden>
+        <div class="card">
+          <h3>إعدادات الحساب</h3>
+          <div class="grid2">
+            <label class="field"><span>اسم الشركة</span><input id="st-company" autocomplete="off" placeholder="كوماتري"></label>
+            <label class="field"><span>دقائق السماح للتأخير</span><input id="st-grace" type="number" value="15" min="0" max="60"></label>
+            <label class="field"><span>معامل الغياب بدون إذن (أيام)</span><input id="st-absence" type="number" value="2" min="1" max="5"></label>
+            <label class="field"><span>أيام العمل في الأسبوع</span>
+              <select id="st-days">
+                <option value="0,1,2,3,4">الأحد — الخميس</option>
+                <option value="0,1,2,3,4,6">الأحد — الخميس + السبت</option>
+                <option value="6,0,1,2,3,4">السبت — الخميس</option>
+              </select>
+            </label>
+          </div>
+          <button id="st-save" class="btn primary block" type="button">حفظ الإعدادات</button>
+          <p id="st-msg" class="msg" hidden></p>
+        </div>
+        <div class="card">
+          <h3>بيانات التأسيس</h3>
+          <p class="muted small">نسخة الشركة بتتسلم فاضية: تضيف الفروع والشيفتات والموظفين من التابات اللي فوق.</p>
+          <button id="st-clear" class="btn danger block" type="button">مسح كل بيانات الحضور</button>
+          <p id="st-data-msg" class="msg" hidden></p>
+        </div>
+        <div class="card">
+          <h3>عن النسخة</h3>
+          <p class="muted small">كوماتري — نظام الحضور والانصراف. تطبيق ويب على Firebase (Firestore + Auth) مستضاف على GitHub Pages.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <span>كوماتري — نظام الحضور والانصراف</span>
+</footer>
+
+<div id="toast" class="toast" hidden></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
