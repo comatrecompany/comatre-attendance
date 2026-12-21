@@ -67,7 +67,10 @@ export function getPosition() {
 
 export async function getIP() {
   try {
-    const r = await fetch("https://api.ipify.org?format=json", { cache: "no-store" });
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 3500);
+    const r = await fetch("https://api.ipify.org?format=json", { cache: "no-store", signal: ctl.signal });
+    clearTimeout(timer);
     const j = await r.json();
     return j.ip || null;
   } catch { return null; }
