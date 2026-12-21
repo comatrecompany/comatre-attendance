@@ -1,5 +1,5 @@
 import {
-  db, auth, COL, $, esc, pad, fmtDate, fmtTime, startOfDay, toDate, normNum, haversine,
+  dbEmp, authEmp, COL, $, esc, pad, fmtDate, fmtTime, startOfDay, toDate, normNum, haversine,
   connLabel, getPosition, getIP, toast, showMsg, STATUS, state,
   doc, getDoc, getDocs, setDoc, addDoc, collection, query, where, limit, Timestamp,
   signInAnonymously
@@ -13,7 +13,7 @@ export async function employeeLogin() {
   btn.disabled = true; btn.textContent = "بيتم التحقق…";
   try {
     await ensureAnon();
-    const snap = await getDoc(doc(db, COL.emp, code));
+    const snap = await getDoc(doc(dbEmp, COL.emp, code));
     if (!snap.exists()) { showMsg("emp-login-msg", "الكود مش موجود. راجع مسؤول الفرع."); return; }
     const emp = { id: snap.id, ...snap.data() };
     if (emp.active === false) { showMsg("emp-login-msg", "الكود ده موقوف. راجع مسؤول الفرع."); return; }
@@ -31,15 +31,15 @@ export async function employeeLogin() {
 }
 
 export async function ensureAnon() {
-  if (!auth.currentUser) { try { await signInAnonymously(auth); } catch (e) { console.error(e); } }
+  if (!authEmp.currentUser) { try { await signInAnonymously(authEmp); } catch (e) { console.error(e); } }
 }
 
 async function loadBranchesSafe() {
-  try { const s = await getDocs(collection(db, COL.br)); return s.docs.map((d) => ({ id: d.id, ...d.data() })); }
+  try { const s = await getDocs(collection(dbEmp, COL.br)); return s.docs.map((d) => ({ id: d.id, ...d.data() })); }
   catch { return []; }
 }
 async function loadShiftsSafe() {
-  try { const s = await getDocs(collection(db, COL.sh)); return s.docs.map((d) => ({ id: d.id, ...d.data() })); }
+  try { const s = await getDocs(collection(dbEmp, COL.sh)); return s.docs.map((d) => ({ id: d.id, ...d.data() })); }
   catch { return []; }
 }
 
@@ -66,7 +66,7 @@ export async function refreshEmployeeToday() {
   const box = $("emp-today");
   try {
     const dayId = `${emp.id}_${fmtDate(new Date())}`;
-    const snap = await getDoc(doc(db, COL.dy, dayId));
+    const snap = await getDoc(doc(dbEmp, COL.dy, dayId));
     const list = snap.exists() ? (snap.data().punches || []) : [];
     if (!list.length) {
       box.className = "today-list muted";
@@ -144,11 +144,11 @@ export async function doPunch(type) {
       geoError: pos.error || null
     };
 
-    await addDoc(collection(db, COL.pu), rec);
+    await addDoc(collection(dbEmp, COL.pu), rec);
 
     // ملخص يوم الموظف (يقرأه الموظف من غير صلاحيات إدارية)
     const dayId = `${state.emp.id}_${rec.date}`;
-    const dayRef = doc(db, COL.dy, dayId);
+    const dayRef = doc(dbEmp, COL.dy, dayId);
     const daySnap = await getDoc(dayRef);
     const prev = daySnap.exists() ? (daySnap.data().punches || []) : [];
     const entry = { type, time: fmtTime(now), status, ts: now.toISOString() };
@@ -248,7 +248,7 @@ function hoursBetween(from, to) {
 
 export async function sendRequest(kind, emp) {
   try {
-    if (!auth.currentUser) await signInAnonymously(auth);
+    if (!authEmp.currentUser) await signInAnonymously(authEmp);
     const base = {
       employeeCode: emp.id, employeeName: emp.name || "",
       branchId: emp.branchId || null, type: kind,
@@ -269,7 +269,7 @@ export async function sendRequest(kind, emp) {
       const sh = state.shifts.find((s) => s.id === shiftId);
       Object.assign(base, { date, shiftId, shiftName: sh ? sh.name : "", hours: sh ? Number(sh.hours) || hoursBetween(sh.start, sh.end) : null });
     }
-    await addDoc(collection(db, COL.rq), base);
+    await addDoc(collection(dbEmp, COL.rq), base);
     showMsg("req-msg", "الطلب اتبعت للمدير", "ok");
     $("req-form").hidden = true;
   } catch (e) {

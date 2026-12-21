@@ -11,6 +11,10 @@ import { firebaseConfig } from "./firebase-config.js";
 export const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);
+// نسخة منفصلة للموظف: جلسة مجهولة مستقلة عشان ما تعملش خروج للمدير
+export const appEmp = initializeApp(firebaseConfig, "emp");
+export const authEmp = getAuth(appEmp);
+export const dbEmp = getFirestore(appEmp);
 
 export { collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, query, where, orderBy, limit, Timestamp, writeBatch, signInAnonymously, signInWithEmailAndPassword, signOut, onAuthStateChanged };
 
