@@ -1,5 +1,5 @@
 import { $, auth, state, onAuthStateChanged, fmtDate, toast, doc, db, COL, getDoc } from "./core.js";
-import { employeeLogin, showEmployeeHome, refreshEmployeeToday, doPunch, openRequestForm } from "./employee.js";
+import { employeeLogin, showEmployeeHome, refreshEmployeeToday, doPunch, openRequestForm, ensureAnon } from "./employee.js";
 import {
   managerLogin, showManagerHome, managerLogout, switchTab, refreshToday, setTodayFilter,
   refreshRequests, setReqFilter, addOrUpdateEmployee, addShift, addBranch, locateBranch,
@@ -72,6 +72,7 @@ $("c-month").value = todayStr.slice(0, 7);
   const savedCode = sessionStorage.getItem("ct_emp");
   if (savedCode) {
     try {
+      await ensureAnon();
       const snap = await getDoc(doc(db, COL.emp, savedCode));
       if (snap.exists()) {
         state.emp = { id: snap.id, ...snap.data() };

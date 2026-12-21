@@ -12,6 +12,7 @@ export async function employeeLogin() {
   const btn = $("emp-login-btn");
   btn.disabled = true; btn.textContent = "بيتم التحقق…";
   try {
+    await ensureAnon();
     const snap = await getDoc(doc(db, COL.emp, code));
     if (!snap.exists()) { showMsg("emp-login-msg", "الكود مش موجود. راجع مسؤول الفرع."); return; }
     const emp = { id: snap.id, ...snap.data() };
@@ -27,6 +28,10 @@ export async function employeeLogin() {
   } finally {
     btn.disabled = false; btn.textContent = "دخول";
   }
+}
+
+export async function ensureAnon() {
+  if (!auth.currentUser) { try { await signInAnonymously(auth); } catch (e) { console.error(e); } }
 }
 
 async function loadBranchesSafe() {
