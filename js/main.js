@@ -1,4 +1,4 @@
-import { $, auth, state, onAuthStateChanged, fmtDate, toast, doc, db, COL, getDoc } from "./core.js";
+import { $, auth, authEmp, dbEmp, state, onAuthStateChanged, fmtDate, toast, doc, db, COL, getDoc, signOut } from "./core.js";
 import { employeeLogin, showEmployeeHome, refreshEmployeeToday, doPunch, openRequestForm, ensureAnon } from "./employee.js";
 import {
   managerLogin, showManagerHome, managerLogout, switchTab, refreshToday, setTodayFilter,
@@ -24,12 +24,14 @@ $("emp-login-btn").addEventListener("click", employeeLogin);
 $("emp-code").addEventListener("keydown", (e) => { if (e.key === "Enter") employeeLogin(); });
 $("btn-in").addEventListener("click", () => doPunch("in"));
 $("btn-out").addEventListener("click", () => doPunch("out"));
-$("emp-logout").addEventListener("click", () => {
+$("emp-logout").addEventListener("click", async () => {
+  try { await signOut(authEmp); } catch {}
   state.emp = null;
   sessionStorage.removeItem("ct_emp");
   $("emp-home").hidden = true;
   $("emp-login").hidden = false;
   $("emp-code").value = "";
+  $("emp-pin").value = "";
   $("punch-result").hidden = true;
 });
 document.querySelectorAll(".req-btn").forEach((b) => b.addEventListener("click", () => openRequestForm(b.dataset.req)));
@@ -68,15 +70,16 @@ $("r-to").value = todayStr;
 $("c-month").value = todayStr.slice(0, 7);
 
 (async function boot() {
-  // استرجاع جلسة الموظف
+  // استرجاع جلسة الموظف (بحسابه هو)
   const savedCode = sessionStorage.getItem("ct_emp");
   if (savedCode) {
     try {
-      await ensureAnon();
-      const snap = await getDoc(doc(db, COL.emp, savedCode));
-      if (snap.exists()) {
-        state.emp = { id: snap.id, ...snap.data() };
-        await showEmployeeHome();
+      if (authEmp.currentUser) {
+        const snap = await getDoc(doc(dbEmp, COL.emp, savedCode));
+        if (snap.exists() && snap.data().authUid === authEmp.currentUser.uid) {
+          state.emp = { id: snap.id, ...snap.data() };
+          await showEmployeeHome();
+        } else sessionStorage.removeItem("ct_emp");
       } else sessionStorage.removeItem("ct_emp");
     } catch (e) { console.error(e); }
   }

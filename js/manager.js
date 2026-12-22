@@ -197,6 +197,7 @@ export function renderEmployees() {
     return `<div class="item">
       <div class="item-head"><strong>${esc(e.name)}</strong><span class="chip in">كود ${esc(e.code)}</span></div>
       <div class="item-meta">${esc(br ? br.name : "بدون فرع")}${e.job ? " · " + esc(e.job) : ""}${sh ? " · " + esc(sh.name) : ""} · رصيد إجازات ${esc(e.leaveBalance ?? 0)} يوم</div>
+      <div class="item-meta">${e.authUid ? "الحساب مُفعّل ✓" : "لسه ما فعّلش حسابه (أول دخول بكود + رقم سري)"}</div>
       <div class="item-foot"><div class="item-actions">
         <button class="btn small ghost" data-edit-emp="${esc(e.code)}">تعديل</button>
         <button class="btn small danger" data-del-emp="${esc(e.code)}">حذف</button>

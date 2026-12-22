@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===== دوال مساعدة (من قواعد الأكاديمية الحالية) =====
+    function signedIn() { return request.auth != null; }
+    function myPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function meDoc() { return get(myPath()).data; }
+    function permAdmin() { return signedIn() && request.auth.token.email == 'm.elabd@comatre.com'; }
+    function roleOk(r) { return r in ['trainee','trainer','consultant','admin']; }
+    function isAdmin() { return permAdmin() || (signedIn() && exists(myPath()) && meDoc().role == 'admin'); }
+
+    // ===== كوماتري — نظام الحضور (att_*) — نسخة ٢: كل موظف مربوط بحسابه =====
+    function attEmp(code) {
+      return get(/databases/$(database)/documents/att_employees/$(code)).data;
+    }
+    function attEmpExists(code) {
+      return exists(/databases/$(database)/documents/att_employees/$(code));
+    }
+    function attAdmin() { return isAdmin(); }
+    // هل الحساب الحالي هو صاحب كود الموظف ده؟
+    function attIsMe(code) {
+      return signedIn() && attEmpExists(code) && attEmp(code).authUid == request.auth.uid;
+    }
+
+    match /att_employees/{code} {
+      // الموظف يقرا سجله هو بس؛ المدير يقرا الكل
+      allow get: if attAdmin() || (signedIn() && resource.data.authUid == request.auth.uid);
+      allow list: if attAdmin();
+      allow create, delete: if attAdmin();
+      // الربط الأول (authUid فاضي) يحصل مرة واحدة من صاحب الحساب، وبعد كده التعديل للمدير بس
+      allow update: if attAdmin()
+        || (signedIn()
+            && resource.data.get('authUid', '') == ''
+            && request.resource.data.authUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['authUid']));
+    }
+    match /att_branches/{id} {
+      allow get, list: if signedIn();          // محتاجة لحساب المسافة وقت البصمة
+      allow create, update, delete: if attAdmin();
+    }
+    match /att_shifts/{id} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if attAdmin();
+    }
+    match /att_settings/{id} {
+      allow get: if signedIn();
+      allow write: if attAdmin();
+    }
+    match /att_punches/{id} {
+      allow get, list: if attAdmin();
+      // بصمة باسم موظف تاني مرفوضة — لازم الحساب يكون مربوط بكوده
+      allow create: if signedIn()
+        && attIsMe(request.resource.data.employeeCode)
+        && request.resource.data.type in ['in','out']
+        && request.resource.data.status in ['accepted','outside','nolocation','unchecked'];
+      allow update, delete: if attAdmin();
+    }
+    match /att_days/{dayId} {
+      allow get: if attAdmin()
+        || (signedIn() && resource.data.employeeCode is string
+            && attIsMe(resource.data.employeeCode));
+      allow list: if attAdmin();
+      allow create, update: if signedIn()
+        && attIsMe(request.resource.data.employeeCode)
+        && dayId == request.resource.data.employeeCode + '_' + request.resource.data.date;
+      allow delete: if attAdmin();
+    }
+    match /att_requests/{id} {
+      allow create: if signedIn()
+        && attIsMe(request.resource.data.employeeCode)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.type in ['permission','leave','swap'];
+      allow get, list, update, delete: if attAdmin();
+    }
+  }
+}

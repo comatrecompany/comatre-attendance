@@ -1,22 +1,65 @@
 import {
   dbEmp, authEmp, COL, $, esc, pad, fmtDate, fmtTime, startOfDay, toDate, normNum, haversine,
   connLabel, getPosition, getIP, toast, showMsg, STATUS, state,
-  doc, getDoc, getDocs, setDoc, addDoc, collection, query, where, limit, Timestamp,
-  signInAnonymously
+  doc, getDoc, getDocs, setDoc, updateDoc, addDoc, collection, query, where, limit, Timestamp,
+  signInAnonymously, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut
 } from "./core.js";
 
 /* ============ دخول الموظف ============ */
+const EMP_DOMAIN = "staff.comatre.app";
+const empEmail = (code) => `emp-${code}@${EMP_DOMAIN}`;
+
 export async function employeeLogin() {
   const code = normNum($("emp-code").value);
+  const pin = ($("emp-pin").value || "").trim();
   if (!code) { showMsg("emp-login-msg", "اكتب كود الموظف الأول"); return; }
+  if (pin.length < 6) { showMsg("emp-login-msg", "الرقم السري 6 أرقام على الأقل"); return; }
   const btn = $("emp-login-btn");
   btn.disabled = true; btn.textContent = "بيتم التحقق…";
   try {
-    await ensureAnon();
-    const snap = await getDoc(doc(dbEmp, COL.emp, code));
-    if (!snap.exists()) { showMsg("emp-login-msg", "الكود مش موجود. راجع مسؤول الفرع."); return; }
+    let user = null;
+    try {
+      const cred = await signInWithEmailAndPassword(authEmp, empEmail(code), pin);
+      user = cred.user;
+    } catch (e) {
+      if (e.code === "auth/user-not-found" || e.code === "auth/invalid-credential" || e.code === "auth/invalid-login-credentials") {
+        // أول دخول: ننشئ الحساب ونربطه بالكود (مرة واحدة فقط)
+        try {
+          const cred = await createUserWithEmailAndPassword(authEmp, empEmail(code), pin);
+          user = cred.user;
+          await updateDoc(doc(dbEmp, COL.emp, code), { authUid: user.uid });
+        } catch (e2) {
+          await safeSignOut();
+          if (e2.code === "auth/email-already-in-use") {
+            showMsg("emp-login-msg", "الكود ده مربوط بحساب تاني أو الرقم السري غلط. راجع مسؤول الفرع.");
+          } else if (String(e2.code || "").includes("permission-denied") || String(e2.message || "").includes("permission")) {
+            showMsg("emp-login-msg", "الكود مش موجود أو مربوط بحساب تاني. راجع مسؤول الفرع.");
+          } else {
+            showMsg("emp-login-msg", "مقدرناش نفعّل الحساب: " + (e2.message || e2));
+          }
+          return;
+        }
+      } else if (e.code === "auth/wrong-password") {
+        showMsg("emp-login-msg", "الرقم السري غلط");
+        return;
+      } else {
+        showMsg("emp-login-msg", "مشكلة في الدخول: " + (e.message || e));
+        return;
+      }
+    }
+    // نقرا سجل الموظف بحسابه — القواعد بتسمح بس لصاحب الكود
+    let snap;
+    try {
+      snap = await getDoc(doc(dbEmp, COL.emp, code));
+    } catch (e) {
+      await safeSignOut();
+      showMsg("emp-login-msg", "الكود ده مربوط بحساب تاني. راجع مسؤول الفرع.");
+      return;
+    }
+    if (!snap.exists()) { await safeSignOut(); showMsg("emp-login-msg", "الكود مش موجود. راجع مسؤول الفرع."); return; }
     const emp = { id: snap.id, ...snap.data() };
-    if (emp.active === false) { showMsg("emp-login-msg", "الكود ده موقوف. راجع مسؤول الفرع."); return; }
+    if (emp.authUid && emp.authUid !== user.uid) { await safeSignOut(); showMsg("emp-login-msg", "الكود ده مربوط بحساب تاني."); return; }
+    if (emp.active === false) { await safeSignOut(); showMsg("emp-login-msg", "الكود ده موقوف. راجع مسؤول الفرع."); return; }
     if (!state.branches.length) state.branches = await loadBranchesSafe();
     if (!state.shifts.length) state.shifts = await loadShiftsSafe();
     state.emp = emp;
@@ -29,6 +72,8 @@ export async function employeeLogin() {
     btn.disabled = false; btn.textContent = "دخول";
   }
 }
+
+async function safeSignOut() { try { await signOut(authEmp); } catch {} }
 
 export async function ensureAnon() {
   if (!authEmp.currentUser) { try { await signInAnonymously(authEmp); } catch (e) { console.error(e); } }
@@ -248,7 +293,7 @@ function hoursBetween(from, to) {
 
 export async function sendRequest(kind, emp) {
   try {
-    if (!authEmp.currentUser) await signInAnonymously(authEmp);
+    if (!authEmp.currentUser) throw new Error("سجل دخولك تاني");
     const base = {
       employeeCode: emp.id, employeeName: emp.name || "",
       branchId: emp.branchId || null, type: kind,

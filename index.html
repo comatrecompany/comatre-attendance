@@ -39,9 +39,13 @@
         <span>كود الموظف</span>
         <input id="emp-code" inputmode="numeric" autocomplete="off" placeholder="مثال: 1001">
       </label>
+      <label class="field">
+        <span>الرقم السري (6 أرقام على الأقل)</span>
+        <input id="emp-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="••••••">
+      </label>
       <button id="emp-login-btn" class="btn primary block" type="button">دخول</button>
       <p id="emp-login-msg" class="msg error" hidden></p>
-      <p class="hint">الكود بيصدره مسؤول الفرع من لوحة المدير.</p>
+      <p class="hint">أول مرة: الكود + رقم سري من اختيارك، وبعدها نفس الرقم في كل مرة. الكود بيصدره مسؤول الفرع.</p>
     </div>
 
     <div id="emp-home" hidden>
