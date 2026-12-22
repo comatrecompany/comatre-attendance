@@ -43,9 +43,13 @@
         <span>الرقم السري (6 أرقام على الأقل)</span>
         <input id="emp-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="••••••">
       </label>
+      <label class="field">
+        <span>كود التفعيل (من مسؤول الفرع)</span>
+        <input id="emp-act" autocomplete="off" placeholder="مثال: A1B2C3" dir="ltr">
+      </label>
       <button id="emp-login-btn" class="btn primary block" type="button">دخول</button>
       <p id="emp-login-msg" class="msg error" hidden></p>
-      <p class="hint">أول مرة: الكود + رقم سري من اختيارك، وبعدها نفس الرقم في كل مرة. الكود بيصدره مسؤول الفرع.</p>
+      <p class="hint">كود الموظف وكود التفعيل بيصدرهم مسؤول الفرع. أول مرة تختار رقم سري (6 أرقام)، وبعدها نفس الرقم في كل مرة.</p>
     </div>
 
     <div id="emp-home" hidden>

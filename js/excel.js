@@ -107,7 +107,11 @@ export async function importEmployees(file) {
       const ref = doc(db, COL.emp, code);
       const ex = await getDoc(ref);
       if (ex.exists()) { await setDoc(ref, data, { merge: true }); updated++; }
-      else { await setDoc(ref, { ...data, createdAt: Timestamp.fromDate(new Date()) }); added++; }
+      else {
+        const act = Array.from({length:6},()=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random()*32)]).join("");
+        await setDoc(ref, { ...data, activationCode: act, authUid: "", createdAt: Timestamp.fromDate(new Date()) });
+        added++;
+      }
     }
     showMsg("x-msg", `تم: ${added} جديد، ${updated} محدّث، ${skipped} متخطى (من غير كود أو اسم)`, "ok");
   } catch (e) {

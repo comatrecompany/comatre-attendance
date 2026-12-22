@@ -21,6 +21,9 @@ $("tab-manager").addEventListener("click", () => showView("manager"));
 
 /* ============ الموظف ============ */
 $("emp-login-btn").addEventListener("click", employeeLogin);
+$("emp-code").addEventListener("change", () => {
+  try { const v = localStorage.getItem("ct_act_" + $("emp-code").value.trim()); if (v && $("emp-act")) $("emp-act").value = v; } catch {}
+});
 $("emp-code").addEventListener("keydown", (e) => { if (e.key === "Enter") employeeLogin(); });
 $("btn-in").addEventListener("click", () => doPunch("in"));
 $("btn-out").addEventListener("click", () => doPunch("out"));

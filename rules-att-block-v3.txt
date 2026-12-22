@@ -1,40 +1,30 @@
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
-    function myPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
-    function meDoc() { return get(myPath()).data; }
-    function permAdmin() { return signedIn() && request.auth.token.email == 'm.elabd@comatre.com'; }
-    function roleOk(r) { return r in ['trainee','trainer','consultant','admin']; }
-    function isAdmin() { return permAdmin() || (signedIn() && exists(myPath()) && meDoc().role == 'admin'); }
-    function isTrainer() { return signedIn() && exists(myPath()) && meDoc().role in ['trainer','consultant']; }
-    function isStaff() { return isAdmin() || isTrainer(); }
-    // (باقي قواعد الأكاديمية زي ما هي — من غير تغيير)
-
-    // ===== كوماتري — نظام الحضور (att_*) — نسخة ٢: كل موظف مربوط بحسابه =====
-    // يستخدم isAdmin() و signedIn() الموجودين في القواعد الحالية — من غير أي تعريف مكرر
+    // ===== كوماتري — نظام الحضور (att_*) — نسخة ٣: ربط الموظف بحسابه + إعادة تعيين الرقم السري + بصمة تلقائية =====
     function attEmp(code) {
       return get(/databases/$(database)/documents/att_employees/$(code)).data;
     }
     function attEmpExists(code) {
       return exists(/databases/$(database)/documents/att_employees/$(code));
     }
+    // هل الحساب الحالي هو صاحب كود الموظف ده؟
     function attIsMe(code) {
       return signedIn() && attEmpExists(code) && attEmp(code).authUid == request.auth.uid;
     }
 
     match /att_employees/{code} {
+      // الموظف يقرا سجله هو بس؛ المدير يقرا الكل
       allow get: if isAdmin() || (signedIn() && resource.data.authUid == request.auth.uid);
       allow list: if isAdmin();
       allow create, delete: if isAdmin();
+      // الربط الأول (authUid فاضي) يحصل مرة واحدة من صاحب الحساب، وبعد كده التعديل للمدير بس
       allow update: if isAdmin()
         || (signedIn()
             && resource.data.get('authUid', '') == ''
             && request.resource.data.authUid == request.auth.uid
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['authUid']));
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['authUid', 'claimEmail'])
+            && request.resource.data.get('claimEmail', '') == 'emp-' + code + '-' + resource.data.get('activationCode', '') + '@staff.comatre.app');
     }
     match /att_branches/{id} {
-      allow get, list: if signedIn();
+      allow get, list: if signedIn();          // محتاجة لحساب المسافة وقت البصمة
       allow create, update, delete: if isAdmin();
     }
     match /att_shifts/{id} {
@@ -47,20 +37,27 @@ service cloud.firestore {
     }
     match /att_punches/{id} {
       allow get, list: if isAdmin();
+      // بصمة باسم موظف تاني مرفوضة — لازم الحساب يكون مربوط بكوده
       allow create: if signedIn()
         && attIsMe(request.resource.data.employeeCode)
         && request.resource.data.type in ['in','out']
-        && request.resource.data.status in ['accepted','outside','nolocation','unchecked'];
+        && request.resource.data.status in ['accepted','outside','nolocation','unchecked']
+        && request.resource.data.get('method', 'manual') in ['auto','manual'];
       allow update, delete: if isAdmin();
     }
     match /att_days/{dayId} {
       allow get: if isAdmin()
-        || (signedIn() && resource.data.employeeCode is string && attIsMe(resource.data.employeeCode));
+        || (signedIn() && resource.data.employeeCode is string
+            && attIsMe(resource.data.employeeCode));
       allow list: if isAdmin();
       allow create, update: if signedIn()
         && attIsMe(request.resource.data.employeeCode)
         && dayId == request.resource.data.employeeCode + '_' + request.resource.data.date;
       allow delete: if isAdmin();
+    }
+    match /att_audit/{id} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
     }
     match /att_requests/{id} {
       allow create: if signedIn()
@@ -69,6 +66,3 @@ service cloud.firestore {
         && request.resource.data.type in ['permission','leave','swap'];
       allow get, list, update, delete: if isAdmin();
     }
-
-  }
-}

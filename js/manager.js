@@ -7,6 +7,7 @@ import {
 } from "./core.js";
 
 let editingCode = null;
+const newActCode = () => Array.from({length:6},()=>"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random()*32)]).join("");
 
 /* ============ الدخول ============ */
 export async function isAdminUser(user) {
@@ -96,7 +97,7 @@ function punchItemHTML(p) {
   return `<div class="item">
     <div class="item-head"><strong>${esc(p.employeeName)} <span class="muted small">(${esc(p.employeeCode)})</span></strong>
       <span class="chip ${p.type === "in" ? "in" : "out"}">${p.type === "in" ? "حضور" : "انصراف"}</span></div>
-    <div class="item-meta">${fmtTime(d)} · ${esc(p.branchName || "بدون فرع")}</div>
+    <div class="item-meta">${fmtTime(d)} · ${esc(p.branchName || "بدون فرع")}${p.method === "auto" ? " · <b>تلقائي</b>" : (p.method === "manual" ? " · يدوي" : "")}</div>
     <div class="item-foot"><span class="badge ${st.cls}">${esc(st.label)}</span>
       ${p.distance != null ? `<span>${p.distance} متر</span>` : ""}
       ${p.networkMatch ? `<span>شبكة الشركة</span>` : ""}
@@ -197,9 +198,11 @@ export function renderEmployees() {
     return `<div class="item">
       <div class="item-head"><strong>${esc(e.name)}</strong><span class="chip in">كود ${esc(e.code)}</span></div>
       <div class="item-meta">${esc(br ? br.name : "بدون فرع")}${e.job ? " · " + esc(e.job) : ""}${sh ? " · " + esc(sh.name) : ""} · رصيد إجازات ${esc(e.leaveBalance ?? 0)} يوم</div>
-      <div class="item-meta">${e.authUid ? "الحساب مُفعّل ✓" : "لسه ما فعّلش حسابه (أول دخول بكود + رقم سري)"}</div>
+      <div class="item-meta">${e.authUid ? "الحساب مُفعّل ✓" : "لسه ما فعّلش حسابه"} · كود التفعيل: <b dir="ltr">${esc(e.activationCode || "—")}</b></div>
+      ${e.lastReset ? `<div class="item-meta">آخر إعادة تعيين: ${esc(e.lastReset.by || "")} — ${esc(e.lastReset.atText || "")}</div>` : ""}
       <div class="item-foot"><div class="item-actions">
         <button class="btn small ghost" data-edit-emp="${esc(e.code)}">تعديل</button>
+        <button class="btn small ghost" data-reset-emp="${esc(e.code)}">إعادة تعيين الرقم السري</button>
         <button class="btn small danger" data-del-emp="${esc(e.code)}">حذف</button>
       </div></div>
     </div>`;
@@ -211,6 +214,34 @@ export function renderEmployees() {
     await refreshAll(); toast("اتحذف");
   }));
   document.querySelectorAll("[data-edit-emp]").forEach((b) => b.addEventListener("click", () => startEditEmployee(b.dataset.editEmp)));
+  document.querySelectorAll("[data-reset-emp]").forEach((b) => b.addEventListener("click", () => resetEmployeePin(b.dataset.resetEmp)));
+}
+
+export async function resetEmployeePin(code) {
+  const e = state.employees.find((x) => x.id === code);
+  if (!e) return;
+  if (!confirm(`إعادة تعيين الرقم السري للموظف ${e.name}؟\n\nهيتقفل حسابه القديم، وهيدخل بكود تفعيل جديد ورقم سري من اختياره.`)) return;
+  try {
+    const act = newActCode();
+    const now = new Date();
+    const by = state.adminUser ? state.adminUser.email : "";
+    await updateDoc(doc(db, COL.emp, code), {
+      authUid: "",
+      activationCode: act,
+      lastReset: { by, at: Timestamp.fromDate(now), atText: fmtDate(now) + " " + fmtTime(now) }
+    });
+    try {
+      await addDoc(collection(db, "att_audit"), {
+        type: "pin_reset", employeeCode: code, employeeName: e.name || "",
+        by, at: Timestamp.fromDate(now), atText: fmtDate(now) + " " + fmtTime(now)
+      });
+    } catch (err) { console.error(err); }
+    toast("تمت إعادة التعيين");
+    showMsg("e-msg", `تمت إعادة تعيين الرقم السري لـ ${e.name}. كود التفعيل الجديد: ${act} — الحساب القديم مبقاش شغال.`, "ok");
+    await refreshAll();
+  } catch (err) {
+    showMsg("e-msg", "مشكلة في إعادة التعيين: " + (err.message || err), "error");
+  }
 }
 
 function startEditEmployee(code) {
@@ -251,8 +282,9 @@ export async function addOrUpdateEmployee() {
     } else {
       const ex = await getDoc(doc(db, COL.emp, code));
       if (ex.exists()) { showMsg("e-msg", "الكود ده مستخدم بالفعل", "warn"); return; }
-      await setDoc(doc(db, COL.emp, code), { ...data, createdAt: Timestamp.fromDate(new Date()) });
-      showMsg("e-msg", "الموظف اتضاف", "ok");
+      const act = newActCode();
+      await setDoc(doc(db, COL.emp, code), { ...data, activationCode: act, authUid: "", createdAt: Timestamp.fromDate(new Date()) });
+      showMsg("e-msg", `الموظف اتضاف — كود التفعيل بتاعه: ${act}`, "ok");
     }
     resetEmployeeForm();
     await refreshAll();

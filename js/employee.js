@@ -7,39 +7,43 @@ import {
 
 /* ============ دخول الموظف ============ */
 const EMP_DOMAIN = "staff.comatre.app";
-const empEmail = (code) => `emp-${code}@${EMP_DOMAIN}`;
+const empEmail = (code, act) => `emp-${code}-${act}@${EMP_DOMAIN}`;
 
 export async function employeeLogin() {
   const code = normNum($("emp-code").value);
   const pin = ($("emp-pin").value || "").trim();
+  const act = ($("emp-act").value || "").trim().toUpperCase();
   if (!code) { showMsg("emp-login-msg", "اكتب كود الموظف الأول"); return; }
   if (pin.length < 6) { showMsg("emp-login-msg", "الرقم السري 6 أرقام على الأقل"); return; }
+  if (act.length < 4) { showMsg("emp-login-msg", "اكتب كود التفعيل اللي مسؤول الفرع أداه لك"); return; }
   const btn = $("emp-login-btn");
   btn.disabled = true; btn.textContent = "بيتم التحقق…";
+  const email = empEmail(code, act);
   try {
     let user = null;
+    let fresh = false;
     try {
-      const cred = await signInWithEmailAndPassword(authEmp, empEmail(code), pin);
+      const cred = await signInWithEmailAndPassword(authEmp, email, pin);
       user = cred.user;
     } catch (e) {
-      if (e.code === "auth/user-not-found" || e.code === "auth/invalid-credential" || e.code === "auth/invalid-login-credentials") {
-        // أول دخول: ننشئ الحساب ونربطه بالكود (مرة واحدة فقط)
+      const code2 = e.code || "";
+      if (code2 === "auth/user-not-found" || code2 === "auth/invalid-credential" || code2 === "auth/invalid-login-credentials") {
         try {
-          const cred = await createUserWithEmailAndPassword(authEmp, empEmail(code), pin);
-          user = cred.user;
-          await updateDoc(doc(dbEmp, COL.emp, code), { authUid: user.uid });
+          const cred = await createUserWithEmailAndPassword(authEmp, email, pin);
+          user = cred.user; fresh = true;
+          await updateDoc(doc(dbEmp, COL.emp, code), { authUid: user.uid, claimEmail: email });
         } catch (e2) {
           await safeSignOut();
           if (e2.code === "auth/email-already-in-use") {
-            showMsg("emp-login-msg", "الكود ده مربوط بحساب تاني أو الرقم السري غلط. راجع مسؤول الفرع.");
+            showMsg("emp-login-msg", "الرقم السري غلط. لو مسؤول الفرع عمل لك إعادة تعيين، اطلب كود التفعيل الجديد.");
           } else if (String(e2.code || "").includes("permission-denied") || String(e2.message || "").includes("permission")) {
-            showMsg("emp-login-msg", "الكود مش موجود أو مربوط بحساب تاني. راجع مسؤول الفرع.");
+            showMsg("emp-login-msg", "كود التفعيل غلط أو الكود ده مربوط بحساب تاني. راجع مسؤول الفرع.");
           } else {
             showMsg("emp-login-msg", "مقدرناش نفعّل الحساب: " + (e2.message || e2));
           }
           return;
         }
-      } else if (e.code === "auth/wrong-password") {
+      } else if (code2 === "auth/wrong-password") {
         showMsg("emp-login-msg", "الرقم السري غلط");
         return;
       } else {
@@ -47,19 +51,19 @@ export async function employeeLogin() {
         return;
       }
     }
-    // نقرا سجل الموظف بحسابه — القواعد بتسمح بس لصاحب الكود
     let snap;
     try {
       snap = await getDoc(doc(dbEmp, COL.emp, code));
     } catch (e) {
       await safeSignOut();
-      showMsg("emp-login-msg", "الكود ده مربوط بحساب تاني. راجع مسؤول الفرع.");
+      showMsg("emp-login-msg", "مفيش صلاحية للسجل ده. لو المدير عمل إعادة تعيين، اطلب كود التفعيل الجديد.");
       return;
     }
     if (!snap.exists()) { await safeSignOut(); showMsg("emp-login-msg", "الكود مش موجود. راجع مسؤول الفرع."); return; }
     const emp = { id: snap.id, ...snap.data() };
     if (emp.authUid && emp.authUid !== user.uid) { await safeSignOut(); showMsg("emp-login-msg", "الكود ده مربوط بحساب تاني."); return; }
     if (emp.active === false) { await safeSignOut(); showMsg("emp-login-msg", "الكود ده موقوف. راجع مسؤول الفرع."); return; }
+    try { localStorage.setItem("ct_act_" + code, act); } catch {}
     if (!state.branches.length) state.branches = await loadBranchesSafe();
     if (!state.shifts.length) state.shifts = await loadShiftsSafe();
     state.emp = emp;
@@ -182,6 +186,7 @@ export async function doPunch(type) {
       distance: dist,
       radius: nearest ? (Number(nearest.radius) || 200) : null,
       status,
+      method: "manual",
       ip: ip || null,
       networkMatch: netMatch,
       conn: connLabel(),
@@ -194,8 +199,11 @@ export async function doPunch(type) {
     // ملخص يوم الموظف (يقرأه الموظف من غير صلاحيات إدارية)
     const dayId = `${state.emp.id}_${rec.date}`;
     const dayRef = doc(dbEmp, COL.dy, dayId);
-    const daySnap = await getDoc(dayRef);
-    const prev = daySnap.exists() ? (daySnap.data().punches || []) : [];
+    let prev = [];
+    try {
+      const daySnap = await getDoc(dayRef);
+      if (daySnap.exists()) prev = daySnap.data().punches || [];
+    } catch (e) { prev = []; }   // أول بصمة في اليوم: مفيش مستند لسه
     const entry = { type, time: fmtTime(now), status, ts: now.toISOString() };
     await setDoc(dayRef, {
       employeeCode: state.emp.id,
