@@ -4,7 +4,7 @@ import {
   query, where, orderBy, limit, Timestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 import {
-  getAuth, signInAnonymously, signInWithEmailAndPassword, signOut, onAuthStateChanged
+  getAuth, signInAnonymously, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
 import { firebaseConfig } from "./firebase-config.js";
 
@@ -16,7 +16,7 @@ export const appEmp = initializeApp(firebaseConfig, "emp");
 export const authEmp = getAuth(appEmp);
 export const dbEmp = getFirestore(appEmp);
 
-export { collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, query, where, orderBy, limit, Timestamp, writeBatch, signInAnonymously, signInWithEmailAndPassword, signOut, onAuthStateChanged };
+export { collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, query, where, orderBy, limit, Timestamp, writeBatch, signInAnonymously, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged };
 
 export const COL = {
   emp: "att_employees", br: "att_branches", sh: "att_shifts",
