@@ -173,6 +173,9 @@
             <label class="field"><span>رصيد الإجازات (يوم)</span><input id="e-leave" type="number" value="21" min="0" max="90"></label>
             <label class="field"><span>الساعات المطلوبة شهرياً</span><input id="e-month" type="number" value="176" min="1" max="400"></label>
             <label class="field"><span>التليفون (اختياري)</span><input id="e-phone" inputmode="tel" autocomplete="off" placeholder="01xxxxxxxxx"></label>
+            <label class="field"><span>انصراف تلقائي لو خرج من نطاق الفرع</span>
+              <label class="switch-row"><input id="e-fence" type="checkbox" checked> <span>مفعّل (تحذير + انصراف بعد المدة)</span></label>
+            </label>
           </div>
           <button id="e-add" class="btn primary block" type="button">إضافة الموظف</button>
           <p id="e-msg" class="msg" hidden></p>
@@ -272,6 +275,8 @@
             <label class="field"><span>اسم الشركة</span><input id="st-company" autocomplete="off" placeholder="كوماتري"></label>
             <label class="field"><span>دقائق السماح للتأخير</span><input id="st-grace" type="number" value="15" min="0" max="60"></label>
             <label class="field"><span>معامل الغياب بدون إذن (أيام)</span><input id="st-absence" type="number" value="2" min="1" max="5"></label>
+            <label class="field"><span>دقائق التحذير قبل الانصراف التلقائي (بره النطاق)</span><input id="st-fence" type="number" value="30" min="5" max="180"></label>
+            <label class="field"><span>مهلة «لسه مستمر» بعد اكتمال الساعات (دقائق)</span><input id="st-prompt" type="number" value="10" min="1" max="60"></label>
             <label class="field"><span>أيام العمل في الأسبوع</span>
               <select id="st-days">
                 <option value="0,1,2,3,4">الأحد — الخميس</option>

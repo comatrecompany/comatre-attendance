@@ -121,7 +121,12 @@ export async function loadShifts() {
 }
 export async function loadSettings() {
   const s = await getDoc(doc(db, COL.st, "main"));
-  return s.exists() ? s.data() : { company: "كوماتري", grace: 15, absenceFactor: 2, workDays: [0, 1, 2, 3, 4] };
+  const base = s.exists() ? s.data() : { company: "كوماتري", grace: 15, absenceFactor: 2, workDays: [0, 1, 2, 3, 4] };
+  try {
+    const a = await getDoc(doc(db, COL.st, "auto"));
+    base.auto = a.exists() ? a.data() : { exitGraceMin: 30, hoursPromptMin: 10 };
+  } catch { base.auto = { exitGraceMin: 30, hoursPromptMin: 10 }; }
+  return base;
 }
 export async function loadPunchesBetween(fromD, toD, max = 3000) {
   const q = query(collection(db, COL.pu), where("ts", ">=", Timestamp.fromDate(fromD)), where("ts", "<=", Timestamp.fromDate(toD)), orderBy("ts", "desc"), limit(max));

@@ -62,6 +62,9 @@ export async function refreshAll() {
   renderBranches(); renderEmployees(); renderShifts();
   const stEl = $("st-company"); if (stEl) stEl.value = st.company || "كوماتري";
   const grEl = $("st-grace"); if (grEl) grEl.value = st.grace ?? 15;
+  const autoCfg = st.auto || {};
+  const fEl = $("st-fence"); if (fEl) fEl.value = autoCfg.exitGraceMin ?? 30;
+  const pEl = $("st-prompt"); if (pEl) pEl.value = autoCfg.hoursPromptMin ?? 10;
   const abEl = $("st-absence"); if (abEl) abEl.value = st.absenceFactor ?? 2;
   const dyEl = $("st-days"); if (dyEl) dyEl.value = (st.workDays || [0, 1, 2, 3, 4]).join(",");
 }
@@ -97,12 +100,20 @@ function punchItemHTML(p) {
   return `<div class="item">
     <div class="item-head"><strong>${esc(p.employeeName)} <span class="muted small">(${esc(p.employeeCode)})</span></strong>
       <span class="chip ${p.type === "in" ? "in" : "out"}">${p.type === "in" ? "حضور" : "انصراف"}</span></div>
-    <div class="item-meta">${fmtTime(d)} · ${esc(p.branchName || "بدون فرع")}${p.method === "auto" ? " · <b>تلقائي</b>" : (p.method === "manual" ? " · يدوي" : "")}</div>
+    <div class="item-meta">${fmtTime(d)} · ${esc(p.branchName || "بدون فرع")}${autoTag(p)}</div>
     <div class="item-foot"><span class="badge ${st.cls}">${esc(st.label)}</span>
       ${p.distance != null ? `<span>${p.distance} متر</span>` : ""}
       ${p.networkMatch ? `<span>شبكة الشركة</span>` : ""}
       <span>${esc(p.conn || "غير معروف")}</span>${mapLink}</div>
   </div>`;
+}
+
+function autoTag(p) {
+  if (p.method === "manual") return " · يدوي";
+  if (p.method !== "auto") return "";
+  if (p.reason === "hours_done") return " · <b>تلقائي (اكتمال ساعات)</b>";
+  if (p.reason === "geo_exit") return " · <b>تلقائي (خروج من النطاق)</b>";
+  return " · <b>تلقائي</b>";
 }
 
 function renderToday() {
@@ -198,11 +209,13 @@ export function renderEmployees() {
     return `<div class="item">
       <div class="item-head"><strong>${esc(e.name)}</strong><span class="chip in">كود ${esc(e.code)}</span></div>
       <div class="item-meta">${esc(br ? br.name : "بدون فرع")}${e.job ? " · " + esc(e.job) : ""}${sh ? " · " + esc(sh.name) : ""} · رصيد إجازات ${esc(e.leaveBalance ?? 0)} يوم</div>
-      <div class="item-meta">${e.authUid ? "الحساب مُفعّل ✓" : "لسه ما فعّلش حسابه"} · كود التفعيل: <b dir="ltr">${esc(e.activationCode || "—")}</b></div>
+      <div class="item-meta">${e.authUid ? "الحساب مُفعّل ✓" : "لسه ما فعّلش حسابه"}${e.deviceUid ? " · مربوط بتطبيق الموبايل ✓" : ""} · كود التفعيل: <b dir="ltr">${esc(e.activationCode || "—")}</b></div>
+      <div class="item-meta">انصراف الخروج من النطاق: ${e.outOfFenceAutoCheckout === false ? "مقفول" : "شغال"}</div>
       ${e.lastReset ? `<div class="item-meta">آخر إعادة تعيين: ${esc(e.lastReset.by || "")} — ${esc(e.lastReset.atText || "")}</div>` : ""}
       <div class="item-foot"><div class="item-actions">
         <button class="btn small ghost" data-edit-emp="${esc(e.code)}">تعديل</button>
         <button class="btn small ghost" data-reset-emp="${esc(e.code)}">إعادة تعيين الرقم السري</button>
+        ${e.deviceUid ? `<button class="btn small ghost" data-unbind-emp="${esc(e.code)}">فك ربط الموبايل</button>` : ""}
         <button class="btn small danger" data-del-emp="${esc(e.code)}">حذف</button>
       </div></div>
     </div>`;
@@ -214,6 +227,11 @@ export function renderEmployees() {
     await refreshAll(); toast("اتحذف");
   }));
   document.querySelectorAll("[data-edit-emp]").forEach((b) => b.addEventListener("click", () => startEditEmployee(b.dataset.editEmp)));
+  document.querySelectorAll("[data-unbind-emp]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("تفك ربط الموبايل بالموظف ده؟ هيقدر يدخل بكوده من موبايل تاني.")) return;
+    await updateDoc(doc(db, COL.emp, b.dataset.unbindEmp), { deviceUid: "" });
+    await refreshAll(); toast("اتفكّ الربط");
+  }));
   document.querySelectorAll("[data-reset-emp]").forEach((b) => b.addEventListener("click", () => resetEmployeePin(b.dataset.resetEmp)));
 }
 
@@ -252,6 +270,7 @@ function startEditEmployee(code) {
   $("e-branch").value = e.branchId || ""; $("e-shift").value = e.shiftId || "";
   $("e-leave").value = e.leaveBalance ?? 21; $("e-month").value = e.monthlyHours ?? 176;
   $("e-phone").value = e.phone || "";
+  const fence = $("e-fence"); if (fence) fence.checked = e.outOfFenceAutoCheckout !== false;
   $("e-add").textContent = "حفظ التعديل";
   showMsg("e-msg", "بتعدّل الموظف " + e.name, "warn");
 }
@@ -272,6 +291,7 @@ export async function addOrUpdateEmployee() {
     monthlyHours: Number($("e-month").value) || 176,
     leaveBalance: Number($("e-leave").value) || 0,
     phone: $("e-phone").value.trim(),
+    outOfFenceAutoCheckout: $("e-fence") ? !!$("e-fence").checked : true,
     active: true,
     updatedAt: Timestamp.fromDate(new Date())
   };
@@ -295,6 +315,7 @@ function resetEmployeeForm() {
   editingCode = null;
   $("e-code").value = ""; $("e-code").disabled = false;
   $("e-name").value = ""; $("e-job").value = ""; $("e-phone").value = "";
+  const fenceReset = $("e-fence"); if (fenceReset) fenceReset.checked = true;
   $("e-leave").value = 21; $("e-month").value = 176;
   $("e-add").textContent = "إضافة الموظف";
 }
@@ -408,6 +429,11 @@ export async function saveSettings() {
       grace: Number($("st-grace").value) || 15,
       absenceFactor: Number($("st-absence").value) || 2,
       workDays: $("st-days").value.split(",").map(Number),
+      updatedAt: Timestamp.fromDate(new Date())
+    }, { merge: true });
+    await setDoc(doc(db, COL.st, "auto"), {
+      exitGraceMin: Number($("st-fence") ? $("st-fence").value : 30) || 30,
+      hoursPromptMin: Number($("st-prompt") ? $("st-prompt").value : 10) || 10,
       updatedAt: Timestamp.fromDate(new Date())
     }, { merge: true });
     showMsg("st-msg", "اتحفظت الإعدادات", "ok");
