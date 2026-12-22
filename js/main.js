@@ -1,5 +1,5 @@
 import { $, auth, authEmp, dbEmp, state, onAuthStateChanged, fmtDate, toast, doc, db, COL, getDoc, signOut } from "./core.js";
-import { employeeLogin, showEmployeeHome, refreshEmployeeToday, doPunch, openRequestForm, ensureAnon } from "./employee.js";
+import { employeeLogin, showEmployeeHome, refreshEmployeeToday, doPunch, openRequestForm, ensureAnon, autoCheckIn, stopAutoWatch } from "./employee.js";
 import {
   managerLogin, showManagerHome, managerLogout, switchTab, refreshToday, setTodayFilter,
   refreshRequests, setReqFilter, addOrUpdateEmployee, addShift, addBranch, locateBranch,
@@ -29,6 +29,7 @@ $("btn-in").addEventListener("click", () => doPunch("in"));
 $("btn-out").addEventListener("click", () => doPunch("out"));
 $("emp-logout").addEventListener("click", async () => {
   try { await signOut(authEmp); } catch {}
+  stopAutoWatch();
   state.emp = null;
   sessionStorage.removeItem("ct_emp");
   $("emp-home").hidden = true;

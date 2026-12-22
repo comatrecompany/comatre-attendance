@@ -107,6 +107,8 @@ export async function showEmployeeHome() {
   $("emp-meta").textContent = bits.join(" · ");
   $("req-form").hidden = true;
   await refreshEmployeeToday();
+  await autoCheckIn("open");
+  startAutoWatch();
 }
 
 export async function refreshEmployeeToday() {
@@ -244,6 +246,69 @@ function renderPunchResult(type, rec, when) {
     ${rec.lat != null ? `<p class="muted small">الموقع: ${rec.lat.toFixed(5)}, ${rec.lng.toFixed(5)}${rec.accuracy ? ` (±${rec.accuracy} م)` : ""} · الاتصال: ${esc(rec.conn)}</p>` : ""}`;
   box.hidden = false;
 }
+
+/* ============ الحضور التلقائي ============ */
+let autoTimer = null;
+
+export async function autoCheckIn(reason = "open") {
+  const emp = state.emp;
+  if (!emp) return;
+  try {
+    const dayId = `${emp.id}_${fmtDate(new Date())}`;
+    let day = null;
+    try { const snap = await getDoc(doc(dbEmp, COL.dy, dayId)); day = snap.exists() ? snap.data() : null; } catch { day = null; }
+    const already = (day && (day.punches || []).some((p) => p.type === "in" && p.status === "accepted"));
+    if (already) return;
+
+    const pos = await getPosition();
+    if (pos.lat == null) return;                       // مفيش موقع: مفيش تسجيل تلقائي
+    if (!state.branches.length) state.branches = await loadBranchesSafe();
+    const withCoords = state.branches.filter((b) => typeof b.lat === "number" && typeof b.lng === "number");
+    if (!withCoords.length) return;
+    const measured = withCoords.map((b) => ({ b, d: haversine(pos.lat, pos.lng, b.lat, b.lng) })).sort((x, y) => x.d - y.d);
+    const nearest = measured[0].b, dist = measured[0].d;
+    const radius = Number(nearest.radius) || 200;
+    if (dist > radius) return;                          // بره النطاق: مفيش تلقائي
+
+    const ip = await getIP();
+    const netOk = !!(ip && nearest.networkIp && String(nearest.networkIp) === String(ip));
+    if (!netOk) return;                                 // لازم شبكة الشركة + الموقع
+
+    const now = new Date();
+    const rec = {
+      employeeCode: emp.id, employeeName: emp.name || "",
+      branchId: nearest.id, branchName: nearest.name || "",
+      type: "in", ts: Timestamp.fromDate(now), date: fmtDate(now),
+      lat: pos.lat, lng: pos.lng, accuracy: pos.acc ?? null,
+      distance: dist, radius, status: "accepted",
+      method: "auto", ip: ip || null, networkMatch: true,
+      conn: connLabel(), device: (navigator.userAgent || "").slice(0, 180), geoError: null
+    };
+    await addDoc(collection(dbEmp, COL.pu), rec);
+    const dayRef = doc(dbEmp, COL.dy, dayId);
+    let prev = [];
+    try { const snap2 = await getDoc(dayRef); if (snap2.exists()) prev = snap2.data().punches || []; } catch { prev = []; }
+    await setDoc(dayRef, {
+      employeeCode: emp.id, employeeName: emp.name || "", date: rec.date,
+      punches: [...prev, { type: "in", time: fmtTime(now), status: "accepted", method: "auto", ts: now.toISOString() }],
+      updatedAt: Timestamp.fromDate(now)
+    }, { merge: true });
+
+    const banner = $("auto-banner");
+    if (banner) {
+      banner.className = "msg ok";
+      banner.textContent = `تم تسجيل حضورك تلقائيًا الساعة ${fmtTime(now)} — إنت على شبكة الشركة وجوه نطاق ${nearest.name}.`;
+      banner.hidden = false;
+    }
+    await refreshEmployeeToday();
+  } catch (e) { console.error("auto", e); }
+}
+
+export function startAutoWatch() {
+  stopAutoWatch();
+  autoTimer = setInterval(() => autoCheckIn("interval"), 3 * 60 * 1000);
+}
+export function stopAutoWatch() { if (autoTimer) { clearInterval(autoTimer); autoTimer = null; } }
 
 /* ============ الطلبات ============ */
 export function openRequestForm(kind) {
