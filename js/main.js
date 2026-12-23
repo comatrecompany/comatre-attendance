@@ -1,5 +1,5 @@
 import { $, auth, authEmp, dbEmp, state, onAuthStateChanged, fmtDate, toast, doc, db, COL, getDoc, signOut } from "./core.js";
-import { employeeLogin, showEmployeeHome, refreshEmployeeToday, doPunch, openRequestForm, ensureAnon, autoCheckIn, stopAutoWatch } from "./employee.js";
+import { employeeLogin, showEmployeeHome, refreshEmployeeToday, doPunch, openRequestForm, ensureAnon, autoCheckIn, stopAutoWatch, syncOutbox, updateNetPill } from "./employee.js";
 import {
   managerLogin, showManagerHome, managerLogout, switchTab, refreshToday, setTodayFilter,
   refreshRequests, setReqFilter, addOrUpdateEmployee, addShift, addBranch, locateBranch,
@@ -74,6 +74,11 @@ $("r-to").value = todayStr;
 $("c-month").value = todayStr.slice(0, 7);
 
 (async function boot() {
+  /* الشبكة: أي بصمة محفوظة على الموبايل بتترفع أول ما النت يرجع */
+  updateNetPill();
+  window.addEventListener("online", () => { toast("الشبكة رجعت — بنرفع البصمات المحفوظة"); syncOutbox(); });
+  window.addEventListener("offline", () => updateNetPill());
+
   // استرجاع جلسة الموظف (بحسابه هو)
   const savedCode = sessionStorage.getItem("ct_emp");
   if (savedCode) {
@@ -87,6 +92,7 @@ $("c-month").value = todayStr.slice(0, 7);
       } else sessionStorage.removeItem("ct_emp");
     } catch (e) { console.error(e); }
   }
+  syncOutbox();   // أي بصمة محفوظة من مرة فاتت بتترفع لو الشبكة متاحة
   // استرجاع جلسة المدير
   onAuthStateChanged(auth, async (user) => {
     if (!user || !user.email) return;

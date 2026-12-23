@@ -4,6 +4,10 @@ import {
   doc, getDoc, getDocs, setDoc, updateDoc, addDoc, collection, query, where, limit, Timestamp,
   signInAnonymously, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut
 } from "./core.js";
+import {
+  all as outboxAll, count as outboxCount, enqueue as outboxEnqueue, sync as outboxSync,
+  newId, withTimeout, isOnline
+} from "./offline.js";
 
 /* ============ دخول الموظف ============ */
 const EMP_DOMAIN = "staff.comatre.app";
@@ -115,29 +119,45 @@ export async function refreshEmployeeToday() {
   const emp = state.emp;
   if (!emp) return;
   const box = $("emp-today");
+  const date = fmtDate(new Date());
+  const cacheKey = `ct_today_${emp.id}_${date}`;
+  const pending = outboxAll().filter((p) => p.employeeCode === emp.id && p.date === date);
+
+  let list = [];
+  let offline = false;
   try {
-    const dayId = `${emp.id}_${fmtDate(new Date())}`;
-    const snap = await getDoc(doc(dbEmp, COL.dy, dayId));
-    const list = snap.exists() ? (snap.data().punches || []) : [];
-    if (!list.length) {
-      box.className = "today-list muted";
-      box.textContent = "لسه مفيش بصمات النهارده";
-    } else {
-      box.className = "today-list";
-      box.innerHTML = list.slice().reverse().map((p) => {
-        const st = STATUS[p.status] || STATUS.unchecked;
-        return `<div class="today-row"><span class="t">${p.type === "in" ? "حضور" : "انصراف"} · ${esc(p.time)}</span><span class="s muted">${esc(st.label)}</span></div>`;
-      }).join("");
-    }
-    const lastIn = list.filter((p) => p.type === "in").slice(-1)[0];
-    const lastOut = list.filter((p) => p.type === "out").slice(-1)[0];
-    $("in-hint").textContent = lastIn ? `آخر حضور: ${lastIn.time}` : "لسه مسجلتش";
-    $("out-hint").textContent = lastOut ? `آخر انصراف: ${lastOut.time}` : "لسه مسجلتش";
+    const snap = await withTimeout(getDoc(doc(dbEmp, COL.dy, `${emp.id}_${date}`)), 12000);
+    list = snap.exists() ? (snap.data().punches || []) : [];
+    try { localStorage.setItem(cacheKey, JSON.stringify(list)); } catch {}
   } catch (e) {
-    console.error(e);
-    box.className = "today-list muted";
-    box.textContent = "مقدرناش نحمّل بصمات النهارده";
+    offline = true;
+    try { list = JSON.parse(localStorage.getItem(cacheKey) || "[]"); } catch { list = []; }
   }
+
+  const rows = [];
+  for (const p of list.slice().reverse()) {
+    const st = STATUS[p.status] || STATUS.unchecked;
+    rows.push(`<div class="today-row"><span class="t">${p.type === "in" ? "حضور" : "انصراف"} · ${esc(p.time)}</span><span class="s muted">${esc(st.label)}</span></div>`);
+  }
+  for (const p of pending.slice().reverse()) {
+    rows.push(`<div class="today-row pending"><span class="t">${p.type === "in" ? "حضور" : "انصراف"} · ${esc(p.time)}</span><span class="s">مستنية الرفع</span></div>`);
+  }
+
+  if (!rows.length) {
+    box.className = "today-list muted";
+    box.textContent = offline ? "مفيش نت — مقدرناش نقرا بصمات النهارده من السيرفر" : "لسه مفيش بصمات النهارده";
+  } else {
+    box.className = "today-list";
+    box.innerHTML = rows.join("");
+    if (offline) box.innerHTML += `<div class="today-row note">مفيش نت — دي آخر بصمات معروفة على الجهاز، وهتتحدّث لما الشبكة ترجع</div>`;
+  }
+
+  const all = [...list, ...pending];
+  const lastIn = all.filter((p) => p.type === "in").slice(-1)[0];
+  const lastOut = all.filter((p) => p.type === "out").slice(-1)[0];
+  $("in-hint").textContent = lastIn ? `آخر حضور: ${lastIn.time}` : "لسه مسجلتش";
+  $("out-hint").textContent = lastOut ? `آخر انصراف: ${lastOut.time}` : "لسه مسجلتش";
+  updateNetPill();
 }
 
 /* ============ البصمة ============ */
@@ -174,13 +194,17 @@ export async function doPunch(type) {
     if (pos.lat == null && !netMatch) status = "nolocation";
     if (pos.lat != null && !withCoords.length && !netMatch) status = "unchecked";
 
+    const tsMs = now.getTime();
     const rec = {
+      id: newId(state.emp.id, tsMs),
+      tsMs,
+      tsIso: now.toISOString(),
+      time: fmtTime(now),
       employeeCode: state.emp.id,
       employeeName: state.emp.name || "",
       branchId: nearest ? nearest.id : (state.emp.branchId || null),
       branchName: nearest ? nearest.name : "",
       type,
-      ts: Timestamp.fromDate(now),
       date: fmtDate(now),
       lat: pos.lat ?? null,
       lng: pos.lng ?? null,
@@ -196,26 +220,25 @@ export async function doPunch(type) {
       geoError: pos.error || null
     };
 
-    await addDoc(collection(dbEmp, COL.pu), rec);
-
-    // ملخص يوم الموظف (يقرأه الموظف من غير صلاحيات إدارية)
-    const dayId = `${state.emp.id}_${rec.date}`;
-    const dayRef = doc(dbEmp, COL.dy, dayId);
-    let prev = [];
+    /* بنحاول نرفع على طول بمهلة قصيرة. لو النت مقطوع أو ضعيف، البصمة بتتحفظ
+       على الجهاز بنفس معرّفها وهتترفع لوحدها — من غير ما تتكرر أو يتلخبط ترتيبها. */
+    let queued = false;
     try {
-      const daySnap = await getDoc(dayRef);
-      if (daySnap.exists()) prev = daySnap.data().punches || [];
-    } catch (e) { prev = []; }   // أول بصمة في اليوم: مفيش مستند لسه
-    const entry = { type, time: fmtTime(now), status, ts: now.toISOString() };
-    await setDoc(dayRef, {
-      employeeCode: state.emp.id,
-      employeeName: state.emp.name || "",
-      date: rec.date,
-      punches: [...prev, entry],
-      updatedAt: Timestamp.fromDate(now)
-    }, { merge: true });
+      await withTimeout(sendPunchRecord(rec), 12000);
+    } catch (e) {
+      if (e && e.permanent) {
+        const box = $("punch-result");
+        box.className = "card result bad";
+        box.innerHTML = `<h3>البصمة ما اتقبلتش</h3><p class="muted">${esc(e.message || e)}</p>`;
+        box.hidden = false;
+        return;
+      }
+      outboxEnqueue(rec);
+      queued = true;
+      scheduleSync();
+    }
 
-    renderPunchResult(type, rec, now);
+    renderPunchResult(type, rec, now, queued);
     await refreshEmployeeToday();
   } catch (e) {
     console.error(e);
@@ -228,7 +251,7 @@ export async function doPunch(type) {
   }
 }
 
-function renderPunchResult(type, rec, when) {
+function renderPunchResult(type, rec, when, queued) {
   const box = $("punch-result");
   const st = STATUS[rec.status] || STATUS.unchecked;
   const cls = rec.status === "accepted" ? "good" : rec.status === "outside" ? "bad" : "review";
@@ -238,13 +261,121 @@ function renderPunchResult(type, rec, when) {
   else if (rec.status === "outside") detail = `إنت على ${rec.distance} متر من ${esc(rec.branchName)}، والنطاق المسموح ${rec.radius} متر. البصمة محفوظة ومحتاجة مراجعة المدير.`;
   else if (rec.status === "nolocation") detail = "مقدرناش نحدد موقعك، فالبصمة اتسجلت للمراجعة عند المدير.";
   else detail = "الفرع لسه من غير إحداثيات، فالبصمة اتسجلت للمراجعة.";
-  box.className = `card result ${cls}`;
+  box.className = `card result ${queued ? "queued" : cls}`;
   box.innerHTML = `
     <h3>${type === "in" ? "تسجيل حضور" : "تسجيل انصراف"} — ${fmtTime(when)}</h3>
-    <p class="big">${esc(st.label)}</p>
+    ${queued ? `<p class="big">اتسجلت على الموبايل</p>
+      <p class="muted">النت مش متاح دلوقتي، فالبصمة محفوظة على جهازك ووقتها متسجل ${fmtTime(when)} بالظبط. هتترفع لوحدها أول ما الشبكة ترجع.</p>`
+      : `<p class="big">${esc(st.label)}</p>`}
     <p class="muted">${detail}</p>
     ${rec.lat != null ? `<p class="muted small">الموقع: ${rec.lat.toFixed(5)}, ${rec.lng.toFixed(5)}${rec.accuracy ? ` (±${rec.accuracy} م)` : ""} · الاتصال: ${esc(rec.conn)}</p>` : ""}`;
   box.hidden = false;
+}
+
+/* ============ الرفع لما الشبكة ترجع ============ */
+
+function punchFields(rec) {
+  return {
+    employeeCode: rec.employeeCode,
+    employeeName: rec.employeeName || "",
+    branchId: rec.branchId || null,
+    branchName: rec.branchName || "",
+    type: rec.type,
+    ts: Timestamp.fromDate(new Date(rec.tsMs)),
+    date: rec.date,
+    lat: rec.lat,
+    lng: rec.lng,
+    accuracy: rec.accuracy,
+    distance: rec.distance,
+    radius: rec.radius,
+    status: rec.status,
+    method: rec.method || "manual",
+    ip: rec.ip,
+    networkMatch: !!rec.networkMatch,
+    conn: rec.conn || "",
+    device: rec.device || "",
+    geoError: rec.geoError || null,
+    pid: rec.id,
+    queuedOffline: !!rec.queuedOffline
+  };
+}
+
+async function mergeDayEntry(rec) {
+  const dayRef = doc(dbEmp, COL.dy, `${rec.employeeCode}_${rec.date}`);
+  let prev = [];
+  try {
+    const snap = await getDoc(dayRef);
+    if (snap.exists()) prev = snap.data().punches || [];
+  } catch { prev = []; }   // أول بصمة في اليوم: مفيش مستند لسه
+  if (prev.some((p) => p.pid === rec.id)) return;   // اتكتب قبل كده
+  await setDoc(dayRef, {
+    employeeCode: rec.employeeCode,
+    employeeName: rec.employeeName || "",
+    date: rec.date,
+    punches: [...prev, { pid: rec.id, type: rec.type, time: rec.time || fmtTime(new Date(rec.tsMs)), status: rec.status, method: rec.method || "manual", ts: rec.tsIso || new Date(rec.tsMs).toISOString() }],
+    updatedAt: Timestamp.fromDate(new Date(rec.tsMs))
+  }, { merge: true });
+}
+
+/* رفع بصمة واحدة: نفس معرّف المستند كل مرة، فالرفع المكرر مايعملش بصمة زيادة */
+export async function sendPunchRecord(rec) {
+  try {
+    await setDoc(doc(dbEmp, COL.pu, rec.id), punchFields(rec));
+  } catch (e) {
+    const c = String((e && e.code) || "");
+    if (c.includes("permission-denied")) {
+      const err = new Error("السيرفر رفض البصمة (صلاحية)");
+      err.permanent = true;
+      throw err;
+    }
+    throw e;
+  }
+  await mergeDayEntry(rec);
+}
+
+let syncTimer = null;
+
+function scheduleSync() {
+  if (syncTimer) return;
+  syncTimer = setInterval(async () => {
+    if (!outboxCount()) { clearInterval(syncTimer); syncTimer = null; return; }
+    if (!isOnline()) return;
+    await syncOutbox();
+  }, 20000);
+}
+
+export async function syncOutbox() {
+  updateNetPill();
+  if (!outboxCount()) return { sent: 0, left: 0 };
+  if (!isOnline()) return { sent: 0, left: outboxCount() };
+  const r = await outboxSync(sendPunchRecord);
+  if (r.sent > 0) {
+    toast(`اترفعت ${r.sent} بصمة كانت محفوظة على الموبايل`);
+    await refreshEmployeeToday();
+  }
+  if (r.left > 0) scheduleSync();
+  updateNetPill();
+  return r;
+}
+
+export function updateNetPill() {
+  const pill = $("net-pill");
+  if (!pill) return;
+  const pending = outboxCount();
+  if (!isOnline()) {
+    pill.hidden = false;
+    pill.className = "net-pill off";
+    pill.textContent = pending
+      ? `مفيش نت — ${pending} بصمة محفوظة على الموبايل وهتترفع لوحدها`
+      : "مفيش نت — البصمات بتتحفظ على الموبايل وهتترفع لوحدها";
+  } else if (pending) {
+    pill.hidden = false;
+    pill.className = "net-pill wait";
+    pill.textContent = `${pending} بصمة لسه بترفع…`;
+  } else {
+    pill.hidden = true;
+    pill.textContent = "";
+  }
 }
 
 /* ============ الحضور التلقائي ============ */
